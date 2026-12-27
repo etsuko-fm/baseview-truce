@@ -14,7 +14,7 @@ use objc2_app_kit::{
     NSPasteboardTypeString, NSView, NSWindow, NSWindowStyleMask,
 };
 use objc2_core_foundation::{
-    kCFAllocatorDefault, kCFRunLoopDefaultMode, CFRunLoop, CFRunLoopTimer, CFRunLoopTimerContext,
+    kCFAllocatorDefault, kCFRunLoopCommonModes, CFRunLoop, CFRunLoopTimer, CFRunLoopTimerContext,
 };
 use objc2_foundation::{NSNotificationCenter, NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{
@@ -498,7 +498,10 @@ impl WindowState {
 
     pub(super) fn trigger_frame(&self) {
         let mut window = crate::Window::new(Window { inner: &self.window_inner });
-        let mut window_handler = self.window_handler.borrow_mut();
+        // A nested run loop can fire the timer while the handler is in use.
+        let Ok(mut window_handler) = self.window_handler.try_borrow_mut() else {
+            return;
+        };
         window_handler.on_frame(&mut window);
         self.send_deferred_events(window_handler.as_mut());
     }
@@ -557,7 +560,8 @@ impl WindowState {
             return;
         };
 
-        current_loop.add_timer(Some(&timer), kCFRunLoopDefaultMode);
+        // The common modes include the one that runs while the mouse resizes a window.
+        current_loop.add_timer(Some(&timer), kCFRunLoopCommonModes);
 
         window_state.frame_timer.set(timer.into());
     }
